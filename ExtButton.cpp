@@ -2,15 +2,30 @@
 
 HardwareSerial SensorSerial(1);
 
-static void Update_UI(JsonDocument& doc) {
+static int total_pinpoints = 0; // Raspi tidak kirim ini, hitung lokal
+
+// Helper: ambil nilai dari format "KEY=VALUE" dalam string DATA
+static String parseField(const String& data, const char* key) {
+    String search = String(key) + "=";
+    int start = data.indexOf(search);
+    if (start == -1) return "0";
+    start += search.length();
+    int end = data.indexOf('|', start);
+    if (end == -1) end = data.length();
+    return data.substring(start, end);
+}
+
+static void Update_UI(const String& raw) {
     // Update label nilai sensor di Overview
-    float temp = doc["temp"];
-    float hum = doc["hum"];
-    float ph = doc["ph"];
-    int ec = doc["ec"];
-    int n = doc["n"];
-    int p = doc["p"];
-    int k = doc["k"];
+    String data = raw.substring(5); // Hapus "DATA:"
+
+    float temp = parseField(data, "T").toFloat();
+    float hum  = parseField(data, "H").toFloat();
+    float ph   = parseField(data, "PH").toFloat();
+    int   ec   = parseField(data, "EC").toInt();
+    int   n    = parseField(data, "N").toInt();
+    int   p    = parseField(data, "P").toInt();
+    int   k    = parseField(data, "K").toInt();
     
     char buf[16];
 
@@ -135,8 +150,8 @@ static void Update_UI(JsonDocument& doc) {
     }
 
     // Update jumlah pinpoint
-    int total = doc["total_pinpoints"] | 0;
-    lv_label_set_text_fmt(ui_PinpointValue, "%d", total);
+    total_pinpoints++;
+    lv_label_set_text_fmt(ui_PinpointValue, "%d", total_pinpoints);
 
     char time_buf[10];
     snprintf(time_buf, sizeof(time_buf), "%02d:%02d:%02d",
@@ -146,24 +161,12 @@ static void Update_UI(JsonDocument& doc) {
     Serial.println("UI updated from latest dataset entry");
 }
 
-static void Handle_TimeSync(JsonDocument& doc) {
-    datetime_t t;
-    t.year   = doc["year"];
-    t.month  = doc["month"];
-    t.day    = doc["day"];
-    t.hour   = doc["hour"];
-    t.minute = doc["minute"];
-    t.second = doc["second"];
-    t.dotw   = doc["dotw"];
-
-    PCF85063_Set_All(t);
-    Serial.printf("RTC synced: %04d-%02d-%02d %02d:%02d:%02d\n",
-        t.year, t.month, t.day,
-        t.hour, t.minute, t.second);
+void ExtButton_ResetPinpoints() {
+    total_pinpoints = 0;
 }
 
 void ExtButton_Init() {
-    SensorSerial.begin(115200, SERIAL_8N1, RX_PIN, TX_PIN);
+    SensorSerial.begin(9600, SERIAL_8N1, RX_PIN, TX_PIN);
     Serial.println("ExtButton Serial ready");
 }
 
@@ -172,20 +175,28 @@ void ExtButton_Loop() {
         String raw = SensorSerial.readStringUntil('\n');
         raw.trim();
 
-        DynamicJsonDocument doc(512);
-        DeserializationError err = deserializeJson(doc, raw);
-        if (err) {
-            Serial.printf("JSON parse error: %s\n", err.c_str());
-            return;
-        }
+        Serial.printf("[RX] %s\n", raw.c_str());
 
-        const char* type = doc["type"];
-
-        if (strcmp(type, "time_sync") == 0) {
-            Handle_TimeSync(doc);
+        if (raw.startsWith("DATA:")) {
+            Update_UI(raw);
         }
-        else if (strcmp(type, "sensor_data") == 0) {
-            Update_UI(doc);
+        else if (raw == "MSG:REC_STARTED") {
+            Serial.println("Recording started");
+            // Opsional: update status label di UI
+        }
+        else if (raw == "MSG:FILE_SAVED") {
+            lv_label_set_text(ui_SavedSuccessLabel, "Field data\nhas been saved!");
+            lv_obj_clear_flag(ui_SavedPanel, LV_OBJ_FLAG_HIDDEN);
+            ExtButton_ResetPinpoints();
+            lv_label_set_text(ui_PinpointValue, "0");
+        }
+        else if (raw == "MSG:EMPTY_SESSION") {
+            lv_label_set_text(ui_SavedSuccessLabel, "No data to save!");
+            lv_obj_clear_flag(ui_SavedPanel, LV_OBJ_FLAG_HIDDEN);
+        }
+        else if (raw == "ERR:SOIL_TIMEOUT") {
+            lv_label_set_text(ui_SavedSuccessLabel, "Sensor error!\nRetry.");
+            lv_obj_clear_flag(ui_SavedPanel, LV_OBJ_FLAG_HIDDEN);
         }
     }
 }

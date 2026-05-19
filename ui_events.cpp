@@ -4,7 +4,7 @@
 // Project name: AgriWand
 
 #include "ui.h"
-#include <ArduinoJson.h>
+#include "ExtButton.h"
 #include "RTC_PCF85063.h"
 #include <HardwareSerial.h>
 
@@ -12,8 +12,7 @@
 // Pastikan ini di-declare di file main Anda.
 extern HardwareSerial Serial1; 
 
-void PageSwap(lv_event_t * e)
-{ 
+void PageSwap(lv_event_t * e) { 
   uint16_t active_tab = lv_tabview_get_tab_act(ui_TabViewOverview);
 
   if(active_tab == 0) {
@@ -32,108 +31,29 @@ void PageSwap(lv_event_t * e)
   }
 }
 
-void SaveDataset(lv_event_t * e)
-{
-    // 1. Buat JSON command untuk memberitahu Raspi
-    StaticJsonDocument<200> doc;
-    doc["type"] = "cmd_finish_dataset";
-    doc["date"] = current_date; // Variabel dari RTC_PCF85063.h
-
-    // 2. Kirim perintah via Serial
-    serializeJson(doc, Serial1);
-    Serial1.println();
-
-    // 3. Reset UI karena sesi dataset sudah ditutup
-    lv_label_set_text(ui_PinpointValue, "0");
-    
-    // Tampilkan notifikasi
-    lv_label_set_text(ui_SavedSuccessLabel, "Field data\nhas been saved!");
-    lv_obj_clear_flag(ui_SavedPanel, LV_OBJ_FLAG_HIDDEN);
+void StartRecording(lv_event_t * e) {
+    SensorSerial.println("1"); // Raspi: start recording
+    Serial.println("[TX] 1 → Start Recording");
 }
 
-void History_LoadDateDropdown() 
-{
-    // 1. Kirim request "minta daftar tanggal" ke Raspi
-    StaticJsonDocument<200> req;
-    req["type"] = "cmd_get_history_list";
-    serializeJson(req, Serial1);
-    Serial1.println();
-
-    // 2. Tunggu balasan dari Raspi (Timeout 2 detik agar UI tidak hang)
-    unsigned long start = millis();
-    String response = "";
-    while(millis() - start < 2000) {
-        if (Serial1.available()) {
-            response = Serial1.readStringUntil('\n');
-            break;
-        }
-    }
-
-    // 3. Parsing balasan JSON
-    if (response.length() > 0) {
-        DynamicJsonDocument doc(1024);
-        DeserializationError err = deserializeJson(doc, response);
-        if (!err && doc["type"] == "history_list") {
-            JsonArray data = doc["data"];
-            
-            if (data.size() == 0) {
-                lv_dropdown_set_options(ui_ChooseHistoryDrop, "No data available");
-            } else {
-                String options = "";
-                for (int i = 0; i < data.size(); i++) {
-                    options += data[i].as<String>();
-                    // LVGL butuh opsi dipisahkan oleh karakter newline (\n)
-                    if (i < data.size() - 1) options += "\n"; 
-                }
-                lv_dropdown_set_options(ui_ChooseHistoryDrop, options.c_str());
-            }
-            return;
-        }
-    }
-
-    // Jika gagal atau timeout
-    lv_dropdown_set_options(ui_ChooseHistoryDrop, "Failed to load from Pi");
+void CollectDataPoint(lv_event_t * e) {
+    SensorSerial.println("2"); // Raspi: collect point
+    Serial.println("[TX] 2 → Collect Point");
+    // Balasan DATA: ditangani di ExtButton_Loop()
 }
 
-void ViewDataset(lv_event_t * e)
-{
-    // Ambil tanggal yang dipilih di UI
-    char selected[20];
-    lv_dropdown_get_selected_str(ui_ChooseHistoryDrop, selected, sizeof(selected));
+void SaveDataset(lv_event_t * e) {
+    SensorSerial.println("3"); // Raspi: stop & save
+    Serial.println("[TX] 3 → Save Dataset");
+    // Balasan MSG:FILE_SAVED ditangani di ExtButton_Loop()
+}
 
-    // Validasi agar tidak mengirim request error ke Raspi
-    if (strcmp(selected, "No data available") == 0 || strcmp(selected, "Failed to load from Pi") == 0) {
-        lv_label_set_text(ui_DatasetLabel, "Invalid selection");
-        return;
-    }
+void History_LoadDateDropdown() {
+    lv_dropdown_set_options(ui_ChooseHistoryDrop, "Not supported");
+    // Nanti
+}
 
-    // 1. Kirim request isi dataset spesifik
-    StaticJsonDocument<200> req;
-    req["type"] = "cmd_get_dataset";
-    req["date"] = selected;
-    serializeJson(req, Serial1);
-    Serial1.println();
+void ViewDataset(lv_event_t * e) {
+    lv_label_set_text(ui_DatasetLabel, "History not\nsupported by Raspi");
 
-    // 2. Tunggu balasan (Timeout 3 detik karena string raw JSON bisa cukup panjang)
-    unsigned long start = millis();
-    String response = "";
-    while(millis() - start < 3000) {
-        if (Serial1.available()) {
-            response = Serial1.readStringUntil('\n');
-            break;
-        }
-    }
-
-    // 3. Ekstrak dan Tampilkan hasil
-    if (response.length() > 0) {
-        DynamicJsonDocument doc(4096); 
-        DeserializationError err = deserializeJson(doc, response);
-        if (!err && doc["type"] == "dataset_content") {
-            const char* content = doc["content"];
-            lv_label_set_text(ui_DatasetLabel, content);
-            return;
-        }
-    }
-
-    lv_label_set_text(ui_DatasetLabel, "Failed to read data from Pi");
 }

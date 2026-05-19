@@ -27,6 +27,7 @@ void ui_event_CollectFieldButton(lv_event_t * e)
     lv_event_code_t event_code = lv_event_get_code(e);
 
     if(event_code == LV_EVENT_CLICKED) {
+        StartRecording(e);
         lv_tabview_set_act(ui_TabViewOverview, 0, LV_ANIM_OFF);
         lv_obj_set_style_bg_color(ui_PageIndicator1, lv_color_hex(0xFF6D00), LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_bg_opa(ui_PageIndicator1, 255, LV_PART_MAIN | LV_STATE_DEFAULT);

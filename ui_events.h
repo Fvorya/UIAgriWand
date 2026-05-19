@@ -11,7 +11,9 @@ extern "C" {
 #endif
 
 void PageSwap(lv_event_t * e);
-void SaveDataset(lv_event_t * e);
+void StartRecording(lv_event_t * e);    // BARU — kirim "1"
+void CollectDataPoint(lv_event_t * e);  // BARU — kirim "2"
+void SaveDataset(lv_event_t * e);       // Diubah — kirim "3"
 void History_LoadDateDropdown();
 void ViewDataset(lv_event_t * e);
 
